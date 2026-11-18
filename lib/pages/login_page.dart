@@ -1,9 +1,14 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import '../services/auth_service.dart';
+import '../services/debug_service.dart';
 import 'home_page.dart';
+import 'observer_page.dart';
 
-/// Pantalla de inicio de sesión.
-/// Permite al usuario ingresar username y contraseña para acceder a la app.
+/// Pantalla de inicio de sesion.
+/// Todos los usuarios pueden iniciar sesion. Segun el rol:
+///   Conductor -> HomePage
+///   Cualquier otro -> ObserverPage
 class LoginPage extends StatefulWidget {
   const LoginPage({super.key});
 
@@ -13,20 +18,14 @@ class LoginPage extends StatefulWidget {
 
 class _LoginPageState extends State<LoginPage>
     with SingleTickerProviderStateMixin {
-  // Controladores para los campos de texto.
   final TextEditingController _usernameController = TextEditingController();
   final TextEditingController _passwordController = TextEditingController();
+  final _debug = DebugService.instance;
 
-  // Indica si el proceso de login está en curso.
   bool _isLoading = false;
-
-  // Controla la visibilidad de la contraseña.
   bool _obscurePassword = true;
-
-  // Mensaje de error mostrado debajo del formulario.
   String? _errorMessage;
 
-  // Controlador de animación para la entrada inicial de los elementos.
   late AnimationController _fadeController;
   late Animation<double> _fadeAnimation;
   late Animation<Offset> _slideAnimation;
@@ -34,27 +33,18 @@ class _LoginPageState extends State<LoginPage>
   @override
   void initState() {
     super.initState();
-
-    // Configura la animación de entrada.
     _fadeController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1200),
     );
-
     _fadeAnimation = CurvedAnimation(
       parent: _fadeController,
       curve: Curves.easeOut,
     );
-
-    _slideAnimation = Tween<Offset>(
-      begin: const Offset(0, 0.15),
-      end: Offset.zero,
-    ).animate(CurvedAnimation(
-      parent: _fadeController,
-      curve: Curves.easeOutCubic,
-    ));
-
-    // Inicia la animación al abrir la pantalla.
+    _slideAnimation =
+        Tween<Offset>(begin: const Offset(0, 0.15), end: Offset.zero).animate(
+          CurvedAnimation(parent: _fadeController, curve: Curves.easeOutCubic),
+        );
     _fadeController.forward();
   }
 
@@ -66,12 +56,25 @@ class _LoginPageState extends State<LoginPage>
     super.dispose();
   }
 
-  /// Ejecuta el proceso de login.
+  /// Extrae el rol del JWT sin verificar firma (solo para routing de UI).
+  /// La verificacion real siempre la hace el servidor.
+  String _getRolFromToken(String token) {
+    try {
+      final parts = token.split('.');
+      if (parts.length != 3) return '';
+      final payload = json.decode(
+        utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+      );
+      return (payload['rol'] as String? ?? '').toLowerCase();
+    } catch (_) {
+      return '';
+    }
+  }
+
   Future<void> _handleLogin() async {
     final username = _usernameController.text.trim();
     final password = _passwordController.text.trim();
 
-    // Validación básica de campos vacíos.
     if (username.isEmpty || password.isEmpty) {
       setState(() {
         _errorMessage = 'Por favor, completa todos los campos';
@@ -84,17 +87,52 @@ class _LoginPageState extends State<LoginPage>
       _errorMessage = null;
     });
 
-    // Llama al servicio de autenticación.
-    final result = await AuthService.login(username, password);
+    _debug.info('Intentando login: $username', tag: 'AUTH');
 
+    final result = await AuthService.login(username, password);
     if (!mounted) return;
 
     if (result['success'] == true) {
-      // Login exitoso: navega a la pantalla principal reemplazando la pila de navegación.
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const HomePage()),
-      );
+      _debug.success('Login exitoso: $username', tag: 'AUTH');
+
+      // Determina el destino segun el rol del token.
+      final token = await AuthService.getToken();
+      final rol = token != null ? _getRolFromToken(token) : '';
+      _debug.info('Rol detectado desde JWT: "$rol"', tag: 'AUTH');
+
+      final bool esConductor = rol == 'conductor';
+
+      Widget destino;
+      if (esConductor) {
+        _debug.info(
+          'Buscando viaje asignado para conductor "$username"...',
+          tag: 'AUTH',
+        );
+        final viajeAsignado = await AuthService.obtenerViajeAsignado(username);
+        if (viajeAsignado != null) {
+          _debug.success(
+            'Viaje activo encontrado: Ruta ${viajeAsignado['numero_ruta']} | Placa ${viajeAsignado['placa']}',
+            tag: 'AUTH',
+          );
+        } else {
+          _debug.warning(
+            'No se encontro ningún viaje asignado para "$username"',
+            tag: 'AUTH',
+          );
+        }
+        _debug.info('Redirigiendo a HomePage (Conductor)', tag: 'AUTH');
+        destino = const HomePage();
+      } else {
+        _debug.info('Redirigiendo a ObserverPage (rol=$rol)', tag: 'AUTH');
+        destino = const ObserverPage();
+      }
+
+      if (!mounted) return;
+      Navigator.of(
+        context,
+      ).pushReplacement(MaterialPageRoute(builder: (_) => destino));
     } else {
+      _debug.error('Login fallido: ${result['message']}', tag: 'AUTH');
       setState(() {
         _isLoading = false;
         _errorMessage = result['message'] ?? 'Error desconocido';
@@ -112,11 +150,7 @@ class _LoginPageState extends State<LoginPage>
           gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [
-              Color(0xFF0F172A),
-              Color(0xFF1E293B),
-              Color(0xFF0F172A),
-            ],
+            colors: [Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF0F172A)],
             stops: [0.0, 0.5, 1.0],
           ),
         ),
@@ -131,11 +165,8 @@ class _LoginPageState extends State<LoginPage>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // Logo / Icono de la app.
                       _buildLogo(),
                       const SizedBox(height: 16),
-
-                      // Título de la app.
                       const Text(
                         'App2Bus',
                         style: TextStyle(
@@ -147,7 +178,7 @@ class _LoginPageState extends State<LoginPage>
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Inicia sesión para continuar',
+                        'Inicia sesion para continuar',
                         style: TextStyle(
                           color: Colors.white.withAlpha(150),
                           fontSize: 14,
@@ -155,10 +186,7 @@ class _LoginPageState extends State<LoginPage>
                         ),
                       ),
                       const SizedBox(height: 48),
-
-                      // Tarjeta del formulario con efecto glassmorphism.
                       _buildLoginCard(),
-
                       const SizedBox(height: 32),
                     ],
                   ),
@@ -171,7 +199,6 @@ class _LoginPageState extends State<LoginPage>
     );
   }
 
-  /// Icono animado de la app con un efecto de brillo.
   Widget _buildLogo() {
     return Container(
       width: 100,
@@ -199,7 +226,6 @@ class _LoginPageState extends State<LoginPage>
     );
   }
 
-  /// Tarjeta principal con los campos del formulario y el botón de login.
   Widget _buildLoginCard() {
     return Container(
       padding: const EdgeInsets.all(28),
@@ -218,7 +244,6 @@ class _LoginPageState extends State<LoginPage>
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          // Campo de usuario.
           _buildTextField(
             controller: _usernameController,
             label: 'Usuario',
@@ -226,11 +251,9 @@ class _LoginPageState extends State<LoginPage>
             textInputAction: TextInputAction.next,
           ),
           const SizedBox(height: 20),
-
-          // Campo de contraseña.
           _buildTextField(
             controller: _passwordController,
-            label: 'Contraseña',
+            label: 'Contrasena',
             icon: Icons.lock_outline_rounded,
             obscure: _obscurePassword,
             textInputAction: TextInputAction.done,
@@ -243,15 +266,11 @@ class _LoginPageState extends State<LoginPage>
                 color: Colors.white.withAlpha(120),
                 size: 20,
               ),
-              onPressed: () {
-                setState(() {
-                  _obscurePassword = !_obscurePassword;
-                });
-              },
+              onPressed: () =>
+                  setState(() => _obscurePassword = !_obscurePassword),
             ),
           ),
 
-          // Mensaje de error si lo hay.
           if (_errorMessage != null) ...[
             const SizedBox(height: 16),
             Container(
@@ -284,15 +303,12 @@ class _LoginPageState extends State<LoginPage>
           ],
 
           const SizedBox(height: 28),
-
-          // Botón de inicio de sesión.
           _buildLoginButton(),
         ],
       ),
     );
   }
 
-  /// Construye un campo de texto estilizado.
   Widget _buildTextField({
     required TextEditingController controller,
     required String label,
@@ -311,24 +327,22 @@ class _LoginPageState extends State<LoginPage>
       cursorColor: const Color(0xFF3B82F6),
       decoration: InputDecoration(
         labelText: label,
-        labelStyle: TextStyle(
-          color: Colors.white.withAlpha(120),
-          fontSize: 14,
-        ),
+        labelStyle: TextStyle(color: Colors.white.withAlpha(120), fontSize: 14),
         prefixIcon: Icon(icon, color: Colors.white.withAlpha(120), size: 20),
         suffixIcon: suffixIcon,
         filled: true,
         fillColor: Colors.white.withAlpha(8),
-        contentPadding:
-            const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 16,
+        ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: Colors.white.withAlpha(20)),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide:
-              const BorderSide(color: Color(0xFF3B82F6), width: 1.5),
+          borderSide: const BorderSide(color: Color(0xFF3B82F6), width: 1.5),
         ),
         errorBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
@@ -342,7 +356,6 @@ class _LoginPageState extends State<LoginPage>
     );
   }
 
-  /// Botón de login con gradiente y efecto de carga.
   Widget _buildLoginButton() {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 300),
@@ -390,7 +403,7 @@ class _LoginPageState extends State<LoginPage>
                       Icon(Icons.login_rounded, color: Colors.white, size: 20),
                       SizedBox(width: 10),
                       Text(
-                        'Iniciar Sesión',
+                        'Iniciar Sesion',
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 16,

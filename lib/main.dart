@@ -1,28 +1,57 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'pages/login_page.dart';
 import 'pages/home_page.dart';
+import 'pages/observer_page.dart';
 import 'services/auth_service.dart';
+import 'services/debug_service.dart';
 
-/// Punto de entrada principal de la aplicación.
-/// Aquí se inicializa Flutter y se carga la pantalla inicial del proyecto.
+/// Punto de entrada principal de la aplicacion.
 void main() async {
-  // Asegura que los bindings de Flutter estén listos antes de ejecutar la app.
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Verifica si hay una sesión activa para decidir la pantalla inicial.
+  final dbg = DebugService.instance;
+  dbg.info('App iniciando...', tag: 'MAIN');
+
   final isLoggedIn = await AuthService.isLoggedIn();
 
-  // Inicia la aplicación con el widget principal.
-  runApp(MainApp(isLoggedIn: isLoggedIn));
+  Widget initialPage;
+  if (!isLoggedIn) {
+    dbg.info('Sin sesion activa -> LoginPage', tag: 'MAIN');
+    initialPage = const LoginPage();
+  } else {
+    // Determina el destino segun el rol del token guardado.
+    final token = await AuthService.getToken();
+    final rol = token != null ? _getRolFromToken(token) : '';
+    dbg.info('Sesion activa, rol="$rol"', tag: 'MAIN');
+
+    if (rol == 'conductor') {
+      initialPage = const HomePage();
+    } else {
+      initialPage = const ObserverPage();
+    }
+  }
+
+  runApp(MainApp(initialPage: initialPage));
 }
 
-/// Widget raíz de la aplicación.
-/// Define el tema visual, el título y la pantalla inicial.
-class MainApp extends StatelessWidget {
-  /// Indica si el usuario ya tiene una sesión activa.
-  final bool isLoggedIn;
+/// Extrae el rol del JWT sin verificar firma (solo para routing de UI).
+String _getRolFromToken(String token) {
+  try {
+    final parts = token.split('.');
+    if (parts.length != 3) return '';
+    final payload = json.decode(
+      utf8.decode(base64Url.decode(base64Url.normalize(parts[1]))),
+    );
+    return (payload['rol'] as String? ?? '').toLowerCase();
+  } catch (_) {
+    return '';
+  }
+}
 
-  const MainApp({super.key, required this.isLoggedIn});
+class MainApp extends StatelessWidget {
+  final Widget initialPage;
+  const MainApp({super.key, required this.initialPage});
 
   @override
   Widget build(BuildContext context) {
@@ -47,9 +76,7 @@ class MainApp extends StatelessWidget {
           ),
         ),
       ),
-      // Si hay sesión activa va directo al home, si no muestra el login.
-      home: isLoggedIn ? const HomePage() : const LoginPage(),
+      home: initialPage,
     );
   }
 }
-

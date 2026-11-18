@@ -17,9 +17,7 @@ class ApiService {
   /// Genera los headers estándar para las peticiones HTTP.
   /// Incluye el token JWT si está disponible.
   Map<String, String> _buildHeaders() {
-    final headers = <String, String>{
-      'Content-Type': 'application/json',
-    };
+    final headers = <String, String>{'Content-Type': 'application/json'};
     if (token != null && token!.isNotEmpty) {
       headers['Authorization'] = 'Bearer $token';
     }
@@ -51,11 +49,7 @@ class ApiService {
 
     try {
       final resp = await http
-          .patch(
-            uri,
-            headers: _buildHeaders(),
-            body: json.encode(bodyData),
-          )
+          .patch(uri, headers: _buildHeaders(), body: json.encode(bodyData))
           .timeout(const Duration(seconds: 15));
       debugPrint('ApiService: Response status: ${resp.statusCode}');
       debugPrint('ApiService: Response body: ${resp.body}');
@@ -145,7 +139,8 @@ class ApiService {
           .get(uri, headers: _buildHeaders())
           .timeout(const Duration(seconds: 15));
       debugPrint(
-          'ApiService: getUserByUsername($username) status: ${resp.statusCode}');
+        'ApiService: getUserByUsername($username) status: ${resp.statusCode}',
+      );
 
       if (resp.statusCode == 200) {
         final data = json.decode(resp.body);
@@ -181,7 +176,8 @@ class ApiService {
         final viajeUsername = usuario['username']?.toString().toLowerCase();
         if (viajeUsername == username.toLowerCase()) {
           debugPrint(
-              'ApiService: Viaje encontrado para $username: id_viaje=$idViaje');
+            'ApiService: Viaje encontrado para $username: id_viaje=$idViaje',
+          );
           return idViaje;
         }
       }
@@ -226,4 +222,3 @@ class ApiService {
     }
   }
 }
-
