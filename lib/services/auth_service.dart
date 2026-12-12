@@ -25,10 +25,7 @@ class AuthService {
     final url = '${ApiConfig.baseUrl.replaceAll(RegExp(r'/$'), '')}/auth/login';
     final uri = Uri.parse(url);
 
-    final bodyData = {
-      'username': username,
-      'password': password,
-    };
+    final bodyData = {'username': username, 'password': password};
 
     try {
       final resp = await httpClient
@@ -58,7 +55,8 @@ class AuthService {
         } else {
           return {
             'success': false,
-            'message': 'No se recibió el token de autenticación en la respuesta',
+            'message':
+                'No se recibió el token de autenticación en la respuesta',
           };
         }
       } else {
@@ -68,10 +66,7 @@ class AuthService {
           errorMsg = data['message'] ?? errorMsg;
         } catch (_) {}
 
-        return {
-          'success': false,
-          'message': errorMsg,
-        };
+        return {'success': false, 'message': errorMsg};
       }
     } on TimeoutException {
       debugPrint('AuthService: Timeout esperando al servidor (cold start)');
@@ -205,7 +200,9 @@ class AuthService {
     try {
       // 1. Endpoint directo por username
       if (timeLeft() <= Duration.zero) return null;
-      final directUri = Uri.parse('$baseUrl/viajes/Obtener-viaje-activo/$username');
+      final directUri = Uri.parse(
+        '$baseUrl/viajes/Obtener-viaje-activo/$username',
+      );
       try {
         final directResp = await httpClient
             .get(directUri, headers: headers)
@@ -217,7 +214,9 @@ class AuthService {
               ? body['control']
               : body;
 
-          if (item is Map && item['id_viaje'] != null && item['fecha_final'] == null) {
+          if (item is Map &&
+              item['id_viaje'] != null &&
+              item['fecha_final'] == null) {
             final idViaje = (item['id_viaje'] as num).toInt();
             final rutaMap = item['ruta'];
             final vehiculoMap = item['vehiculo'];
@@ -237,7 +236,9 @@ class AuthService {
             }
             await prefs.setInt(_viajeAsignadoKey, idViaje);
 
-            debugPrint('AuthService: Viaje asignado encontrado por endpoint directo id=$idViaje');
+            debugPrint(
+              'AuthService: Viaje asignado encontrado por endpoint directo id=$idViaje',
+            );
             return {
               'id_viaje': idViaje,
               'numero_ruta': numeroRuta,
@@ -262,8 +263,8 @@ class AuthService {
           final dynamic body = json.decode(activeResp.body);
           final List<dynamic> activos =
               (body is Map && body.containsKey('control'))
-                  ? (body['control'] as List<dynamic>? ?? [])
-                  : (body is List ? body : []);
+              ? (body['control'] as List<dynamic>? ?? [])
+              : (body is List ? body : []);
 
           for (final item in activos) {
             if (item is! Map) continue;
@@ -278,9 +279,11 @@ class AuthService {
                 ? vehiculoMap['placa']?.toString()
                 : null;
 
-            final bool userMatches = itemUser != null &&
+            final bool userMatches =
+                itemUser != null &&
                 itemUser.toLowerCase() == username.toLowerCase();
-            final bool placaMatches = placa != null &&
+            final bool placaMatches =
+                placa != null &&
                 placa.isNotEmpty &&
                 itemPlaca != null &&
                 itemPlaca.toLowerCase() == placa.toLowerCase();
@@ -306,7 +309,9 @@ class AuthService {
                 }
                 await prefs.setInt(_viajeAsignadoKey, idViaje);
 
-                debugPrint('AuthService: Viaje asignado encontrado en Viajes-activos id=$idViaje');
+                debugPrint(
+                  'AuthService: Viaje asignado encontrado en Viajes-activos id=$idViaje',
+                );
                 return {
                   'id_viaje': idViaje,
                   'numero_ruta': numeroRuta,
@@ -335,8 +340,8 @@ class AuthService {
       final dynamic listBody = json.decode(listResp.body);
       final List<dynamic> viajesList =
           (listBody is Map && listBody.containsKey('control'))
-              ? (listBody['control'] as List<dynamic>? ?? [])
-              : (listBody is List ? listBody : []);
+          ? (listBody['control'] as List<dynamic>? ?? [])
+          : (listBody is List ? listBody : []);
 
       for (final v in viajesList) {
         if (v is! Map) continue;
@@ -346,7 +351,9 @@ class AuthService {
 
         if (timeLeft() <= Duration.zero) break;
         try {
-          final detailUri = Uri.parse('$baseUrl/viajes/Obtener-viaje-Id/$idViaje');
+          final detailUri = Uri.parse(
+            '$baseUrl/viajes/Obtener-viaje-Id/$idViaje',
+          );
           final detailResp = await httpClient
               .get(detailUri, headers: headers)
               .timeout(timeLeft());
@@ -355,21 +362,25 @@ class AuthService {
             final dynamic detailBody = json.decode(detailResp.body);
             final Map<String, dynamic> detail =
                 (detailBody is Map && detailBody.containsKey('control'))
-                    ? Map<String, dynamic>.from(detailBody['control'] as Map)
-                    : Map<String, dynamic>.from(detailBody as Map);
+                ? Map<String, dynamic>.from(detailBody['control'] as Map)
+                : Map<String, dynamic>.from(detailBody as Map);
 
             if (detail['fecha_final'] != null) continue;
 
             final usuario = detail['usuario'];
-            final String? viajeUsername =
-                usuario is Map ? usuario['username']?.toString() : null;
+            final String? viajeUsername = usuario is Map
+                ? usuario['username']?.toString()
+                : null;
             final vehiculo = detail['vehiculo'];
-            final String? viajePlaca =
-                vehiculo is Map ? vehiculo['placa']?.toString() : null;
+            final String? viajePlaca = vehiculo is Map
+                ? vehiculo['placa']?.toString()
+                : null;
 
-            final bool userMatches = viajeUsername != null &&
+            final bool userMatches =
+                viajeUsername != null &&
                 viajeUsername.toLowerCase() == username.toLowerCase();
-            final bool placaMatches = placa != null &&
+            final bool placaMatches =
+                placa != null &&
                 placa.isNotEmpty &&
                 viajePlaca != null &&
                 viajePlaca.toLowerCase() == placa.toLowerCase();
@@ -389,7 +400,9 @@ class AuthService {
               }
               await prefs.setInt(_viajeAsignadoKey, parsedId);
 
-              debugPrint('AuthService: Viaje asignado encontrado por Obtener-Viaje id=$parsedId');
+              debugPrint(
+                'AuthService: Viaje asignado encontrado por Obtener-Viaje id=$parsedId',
+              );
               return {
                 'id_viaje': parsedId,
                 'numero_ruta': numeroRuta,
@@ -401,7 +414,9 @@ class AuthService {
         } catch (_) {}
       }
 
-      debugPrint('AuthService: No se encontró ningún viaje asignado abierto para "$username"');
+      debugPrint(
+        'AuthService: No se encontró ningún viaje asignado abierto para "$username"',
+      );
       return null;
     } catch (e) {
       debugPrint('AuthService: Error al consultar viaje asignado: $e');

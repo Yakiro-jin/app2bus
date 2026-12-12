@@ -16,7 +16,8 @@ Future<void> initializeService() async {
   const AndroidNotificationChannel channel = AndroidNotificationChannel(
     'app2bus_foreground',
     'App2Bus Foreground Service',
-    description: 'Canal para transmisión GPS y seguimiento de rutas en tiempo real.',
+    description:
+        'Canal para transmisión GPS y seguimiento de rutas en tiempo real.',
     importance: Importance.low,
   );
 
@@ -132,7 +133,10 @@ void onStart(ServiceInstance service) async {
       numeroRuta = viajeAsignado['numero_ruta'] ?? numeroRuta;
       placa = viajeAsignado['placa'] ?? placa;
     } else {
-      dbg.error('BackgroundService: Sin viaje asignado por administración. Deteniendo.', tag: 'BG');
+      dbg.error(
+        'BackgroundService: Sin viaje asignado por administración. Deteniendo.',
+        tag: 'BG',
+      );
       updateUI(
         statusText: 'Sin viaje asignado por administración',
         socketState: SocketConnectionState.desconectado,
@@ -246,6 +250,9 @@ void onStart(ServiceInstance service) async {
     }
   }
 
+  SocketConnectionState? ultimoSocketState;
+  TripTrackingState? ultimoTripState;
+
   void onSocketServiceUpdated() {
     String statusDesc = switch (socketService.tripState) {
       TripTrackingState.sinViaje => 'Sin viaje asignado',
@@ -264,8 +271,18 @@ void onStart(ServiceInstance service) async {
       statusText: statusDesc,
       socketState: socketService.socketState,
       tripState: socketService.tripState,
+      lat: socketService.ultimaLat,
+      lng: socketService.ultimaLng,
     );
-    syncNotification();
+
+    // La notificación solo se reescribe cuando cambia el estado; la posición
+    // sí puede refrescarse en cada lectura del GPS.
+    if (ultimoSocketState != socketService.socketState ||
+        ultimoTripState != socketService.tripState) {
+      ultimoSocketState = socketService.socketState;
+      ultimoTripState = socketService.tripState;
+      syncNotification();
+    }
   }
 
   socketService.addListener(onSocketServiceUpdated);
@@ -300,8 +317,12 @@ void onStart(ServiceInstance service) async {
   });
 
   if (service is AndroidServiceInstance) {
-    service.on('setAsForeground').listen((_) => service.setAsForegroundService());
-    service.on('setAsBackground').listen((_) => service.setAsBackgroundService());
+    service
+        .on('setAsForeground')
+        .listen((_) => service.setAsForegroundService());
+    service
+        .on('setAsBackground')
+        .listen((_) => service.setAsBackgroundService());
   }
 
   // 3. Conectar Socket.IO
@@ -336,10 +357,7 @@ void onStart(ServiceInstance service) async {
       'Socket online. Activando viaje #$idViaje con viaje:start...',
       tag: 'BG',
     );
-    final iniciado = await socketService.startViaje(
-      lat: initLat,
-      lng: initLng,
-    );
+    final iniciado = await socketService.startViaje(lat: initLat, lng: initLng);
     if (!iniciado) {
       dbg.error('No se pudo activar el viaje #$idViaje', tag: 'BG');
     }

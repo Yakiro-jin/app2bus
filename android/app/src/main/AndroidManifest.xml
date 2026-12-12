@@ -11,7 +11,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
     <application
-        android:label="app2bus"
+        android:label="App2Bus"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

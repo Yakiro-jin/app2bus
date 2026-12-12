@@ -7,12 +7,7 @@ import 'auth_service.dart';
 import 'debug_service.dart';
 
 /// Estado de la conexión del transporte / Socket.IO
-enum SocketConnectionState {
-  desconectado,
-  conectando,
-  conectado,
-  error,
-}
+enum SocketConnectionState { desconectado, conectando, conectado, error }
 
 /// Estado específico del viaje y de la transmisión GPS
 enum TripTrackingState {
@@ -97,6 +92,12 @@ class SocketServiceV2 extends ChangeNotifier {
   StreamSubscription<Position>? _gpsSubscription;
   DateTime? _lastGpsSendTime;
   Completer<void>? _authCompleter;
+  double? _ultimaLat;
+  double? _ultimaLng;
+
+  /// Última posición GPS aceptada y emitida al servidor.
+  double? get ultimaLat => _ultimaLat;
+  double? get ultimaLng => _ultimaLng;
 
   bool get isOnline => _socketState == SocketConnectionState.conectado;
   bool get isConnected => _socket?.connected ?? false;
@@ -209,7 +210,10 @@ class SocketServiceV2 extends ChangeNotifier {
     // ── Transporte ──
     socket.onConnect((_) {
       if (_connectionEpoch != epoch) return;
-      _dbg.success('Transporte conectado (socket id=${socket.id}). Esperando conexion:lista...', tag: 'SOCKET');
+      _dbg.success(
+        'Transporte conectado (socket id=${socket.id}). Esperando conexion:lista...',
+        tag: 'SOCKET',
+      );
       // connect solo confirma transporte; la autenticación la confirma conexion:lista
       _setSocketState(SocketConnectionState.conectando);
     });
@@ -234,7 +238,10 @@ class SocketServiceV2 extends ChangeNotifier {
       if (_connectionEpoch != epoch) return;
       lastServerEvent = 'conexion:lista';
       final username = (data is Map) ? data['username'] : null;
-      _dbg.success('conexion:lista recibida (autenticado como: $username)', tag: 'SOCKET');
+      _dbg.success(
+        'conexion:lista recibida (autenticado como: $username)',
+        tag: 'SOCKET',
+      );
 
       _setSocketState(SocketConnectionState.conectado);
       _iniciarHeartbeat();
@@ -249,7 +256,10 @@ class SocketServiceV2 extends ChangeNotifier {
           _tripState != TripTrackingState.sinViaje &&
           _tripState != TripTrackingState.listoParaIniciar &&
           _tripState != TripTrackingState.finalizado) {
-        _dbg.info('Reconectando viaje activo #$_idViaje tras caída de red...', tag: 'SOCKET');
+        _dbg.info(
+          'Reconectando viaje activo #$_idViaje tras caída de red...',
+          tag: 'SOCKET',
+        );
         await _reconectarViaje(epoch, _idViaje!);
       }
 
@@ -295,7 +305,9 @@ class SocketServiceV2 extends ChangeNotifier {
     socket.on('viaje:descartado', (data) {
       if (_connectionEpoch != epoch) return;
       lastServerEvent = 'viaje:descartado';
-      final motivo = (data is Map) ? data['motivo'] : 'Servidor descartó el viaje';
+      final motivo = (data is Map)
+          ? data['motivo']
+          : 'Servidor descartó el viaje';
       _dbg.error('Viaje descartado por el servidor: $motivo', tag: 'SOCKET');
       _idViaje = null;
       _detenerHeartbeat();
@@ -307,7 +319,9 @@ class SocketServiceV2 extends ChangeNotifier {
     socket.on('error:no_autorizado', (data) {
       if (_connectionEpoch != epoch) return;
       lastServerEvent = 'error:no_autorizado';
-      _ultimoError = (data is Map) ? data['message']?.toString() : 'No autorizado';
+      _ultimoError = (data is Map)
+          ? data['message']?.toString()
+          : 'No autorizado';
       _dbg.error('error:no_autorizado: $_ultimoError', tag: 'SOCKET');
       _setTripState(TripTrackingState.error);
     });
@@ -315,28 +329,36 @@ class SocketServiceV2 extends ChangeNotifier {
     socket.on('error:validacion', (data) {
       if (_connectionEpoch != epoch) return;
       lastServerEvent = 'error:validacion';
-      _ultimoError = (data is Map) ? 'Validación fallida: ${data['detalles']}' : 'Error de validación';
+      _ultimoError = (data is Map)
+          ? 'Validación fallida: ${data['detalles']}'
+          : 'Error de validación';
       _dbg.error('error:validacion: $_ultimoError', tag: 'SOCKET');
     });
 
     socket.on('error:no_encontrado', (data) {
       if (_connectionEpoch != epoch) return;
       lastServerEvent = 'error:no_encontrado';
-      _ultimoError = (data is Map) ? data['message']?.toString() : 'No encontrado';
+      _ultimoError = (data is Map)
+          ? data['message']?.toString()
+          : 'No encontrado';
       _dbg.error('error:no_encontrado: $_ultimoError', tag: 'SOCKET');
     });
 
     socket.on('error:conflicto', (data) {
       if (_connectionEpoch != epoch) return;
       lastServerEvent = 'error:conflicto';
-      _ultimoError = (data is Map) ? data['message']?.toString() : 'Conflicto de sesión';
+      _ultimoError = (data is Map)
+          ? data['message']?.toString()
+          : 'Conflicto de sesión';
       _dbg.error('error:conflicto: $_ultimoError', tag: 'SOCKET');
     });
 
     socket.on('error:interno', (data) {
       if (_connectionEpoch != epoch) return;
       lastServerEvent = 'error:interno';
-      _ultimoError = (data is Map) ? data['message']?.toString() : 'Error interno del servidor';
+      _ultimoError = (data is Map)
+          ? data['message']?.toString()
+          : 'Error interno del servidor';
       _dbg.error('error:interno: $_ultimoError', tag: 'SOCKET');
     });
   }
@@ -345,12 +367,12 @@ class SocketServiceV2 extends ChangeNotifier {
 
   /// Inicia el tracking del viaje asignado usando `viaje:start`.
   /// No crea un viaje nuevo; enciende el viaje ya asignado por la administración.
-  Future<bool> startViaje({
-    required double lat,
-    required double lng,
-  }) async {
+  Future<bool> startViaje({required double lat, required double lng}) async {
     if (!isOnline || _socket == null) {
-      _dbg.warning('No autenticado con el servidor (esperando conexion:lista)', tag: 'SOCKET');
+      _dbg.warning(
+        'No autenticado con el servidor (esperando conexion:lista)',
+        tag: 'SOCKET',
+      );
       _ultimoError = 'El socket no está conectado y autenticado';
       notifyListeners();
       return false;
@@ -460,13 +482,17 @@ class SocketServiceV2 extends ChangeNotifier {
       });
     });
 
-    socket.emitWithAck('viaje:start', payload, ack: (data) {
-      timeoutTimer.cancel();
-      if (completer.isCompleted) return;
-      completer.complete(
-        data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{},
-      );
-    });
+    socket.emitWithAck(
+      'viaje:start',
+      payload,
+      ack: (data) {
+        timeoutTimer.cancel();
+        if (completer.isCompleted) return;
+        completer.complete(
+          data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{},
+        );
+      },
+    );
 
     return completer.future;
   }
@@ -499,25 +525,35 @@ class SocketServiceV2 extends ChangeNotifier {
       }
     });
 
-    _socket!.emitWithAck('viaje:pausa', {'id_viaje': _idViaje}, ack: (data) {
-      timeoutTimer?.cancel();
-      timeoutTimer = null;
+    _socket!.emitWithAck(
+      'viaje:pausa',
+      {'id_viaje': _idViaje},
+      ack: (data) {
+        timeoutTimer?.cancel();
+        timeoutTimer = null;
 
-      lastAck = (data is Map) ? Map<String, dynamic>.from(data) : {};
-      final ok = lastAck!['ok'] == true;
+        lastAck = (data is Map) ? Map<String, dynamic>.from(data) : {};
+        final ok = lastAck!['ok'] == true;
 
-      if (ok) {
-        _setTripState(TripTrackingState.pausado);
-        _dbg.success('Transmisión pausada exitosamente para viaje #$_idViaje', tag: 'SOCKET');
-        if (!completer.isCompleted) completer.complete(true);
-      } else {
-        _ultimoError = lastAck!['message']?.toString() ?? lastAck!['code']?.toString() ?? 'Error al pausar';
-        _dbg.error('viaje:pausa rechazado: $_ultimoError', tag: 'SOCKET');
-        _setTripState(prevTripState);
-        if (!completer.isCompleted) completer.complete(false);
-      }
-      notifyListeners();
-    });
+        if (ok) {
+          _setTripState(TripTrackingState.pausado);
+          _dbg.success(
+            'Transmisión pausada exitosamente para viaje #$_idViaje',
+            tag: 'SOCKET',
+          );
+          if (!completer.isCompleted) completer.complete(true);
+        } else {
+          _ultimoError =
+              lastAck!['message']?.toString() ??
+              lastAck!['code']?.toString() ??
+              'Error al pausar';
+          _dbg.error('viaje:pausa rechazado: $_ultimoError', tag: 'SOCKET');
+          _setTripState(prevTripState);
+          if (!completer.isCompleted) completer.complete(false);
+        }
+        notifyListeners();
+      },
+    );
 
     return completer.future;
   }
@@ -533,7 +569,8 @@ class SocketServiceV2 extends ChangeNotifier {
     _setTripState(TripTrackingState.reanudando);
 
     if (_socket == null || !_socket!.connected) {
-      _ultimoError = 'Socket desconectado. Espera a recuperar la conexión para reanudar.';
+      _ultimoError =
+          'Socket desconectado. Espera a recuperar la conexión para reanudar.';
       _setTripState(prevTripState);
       return false;
     }
@@ -548,26 +585,36 @@ class SocketServiceV2 extends ChangeNotifier {
       }
     });
 
-    _socket!.emitWithAck('viaje:reanudar', {'id_viaje': _idViaje}, ack: (data) {
-      timeoutTimer?.cancel();
-      timeoutTimer = null;
+    _socket!.emitWithAck(
+      'viaje:reanudar',
+      {'id_viaje': _idViaje},
+      ack: (data) {
+        timeoutTimer?.cancel();
+        timeoutTimer = null;
 
-      lastAck = (data is Map) ? Map<String, dynamic>.from(data) : {};
-      final ok = lastAck!['ok'] == true;
+        lastAck = (data is Map) ? Map<String, dynamic>.from(data) : {};
+        final ok = lastAck!['ok'] == true;
 
-      if (ok) {
-        _setTripState(TripTrackingState.transmitiendo);
-        _dbg.success('Transmisión reanudada exitosamente para viaje #$_idViaje', tag: 'SOCKET');
-        _iniciarGpsStream();
-        if (!completer.isCompleted) completer.complete(true);
-      } else {
-        _ultimoError = lastAck!['message']?.toString() ?? lastAck!['code']?.toString() ?? 'Error al reanudar';
-        _dbg.error('viaje:reanudar rechazado: $_ultimoError', tag: 'SOCKET');
-        _setTripState(prevTripState);
-        if (!completer.isCompleted) completer.complete(false);
-      }
-      notifyListeners();
-    });
+        if (ok) {
+          _setTripState(TripTrackingState.transmitiendo);
+          _dbg.success(
+            'Transmisión reanudada exitosamente para viaje #$_idViaje',
+            tag: 'SOCKET',
+          );
+          _iniciarGpsStream();
+          if (!completer.isCompleted) completer.complete(true);
+        } else {
+          _ultimoError =
+              lastAck!['message']?.toString() ??
+              lastAck!['code']?.toString() ??
+              'Error al reanudar';
+          _dbg.error('viaje:reanudar rechazado: $_ultimoError', tag: 'SOCKET');
+          _setTripState(prevTripState);
+          if (!completer.isCompleted) completer.complete(false);
+        }
+        notifyListeners();
+      },
+    );
 
     return completer.future;
   }
@@ -606,30 +653,40 @@ class SocketServiceV2 extends ChangeNotifier {
       return false;
     }
 
-    _socket!.emitWithAck('viaje:finalizar', {'id_viaje': _idViaje}, ack: (data) async {
-      timeoutTimer?.cancel();
-      timeoutTimer = null;
+    _socket!.emitWithAck(
+      'viaje:finalizar',
+      {'id_viaje': _idViaje},
+      ack: (data) async {
+        timeoutTimer?.cancel();
+        timeoutTimer = null;
 
-      lastAck = (data is Map) ? Map<String, dynamic>.from(data) : {};
-      final ok = lastAck!['ok'] == true;
+        lastAck = (data is Map) ? Map<String, dynamic>.from(data) : {};
+        final ok = lastAck!['ok'] == true;
 
-      if (ok) {
-        _dbg.success('Viaje #$_idViaje cerrado satisfactoriamente', tag: 'SOCKET');
-        _detenerHeartbeat();
-        _detenerGpsStream();
-        _idViaje = null;
-        _setTripState(TripTrackingState.finalizado);
-        await AuthService.limpiarViajeAsignado();
-        if (!completer.isCompleted) completer.complete(true);
-      } else {
-        // Si ok es false, no borrar viaje local ni mostrar finalizado
-        _ultimoError = lastAck!['message']?.toString() ?? lastAck!['code']?.toString() ?? 'Error al cerrar viaje';
-        _dbg.error('viaje:finalizar rechazado: $_ultimoError', tag: 'SOCKET');
-        _setTripState(prevTripState);
-        if (!completer.isCompleted) completer.complete(false);
-      }
-      notifyListeners();
-    });
+        if (ok) {
+          _dbg.success(
+            'Viaje #$_idViaje cerrado satisfactoriamente',
+            tag: 'SOCKET',
+          );
+          _detenerHeartbeat();
+          _detenerGpsStream();
+          _idViaje = null;
+          _setTripState(TripTrackingState.finalizado);
+          await AuthService.limpiarViajeAsignado();
+          if (!completer.isCompleted) completer.complete(true);
+        } else {
+          // Si ok es false, no borrar viaje local ni mostrar finalizado
+          _ultimoError =
+              lastAck!['message']?.toString() ??
+              lastAck!['code']?.toString() ??
+              'Error al cerrar viaje';
+          _dbg.error('viaje:finalizar rechazado: $_ultimoError', tag: 'SOCKET');
+          _setTripState(prevTripState);
+          if (!completer.isCompleted) completer.complete(false);
+        }
+        notifyListeners();
+      },
+    );
 
     return completer.future;
   }
@@ -650,37 +707,53 @@ class SocketServiceV2 extends ChangeNotifier {
       }
     });
 
-    _socket!.emitWithAck('viaje:reconectar', {'id_viaje': idViaje}, ack: (data) {
-      timeoutTimer?.cancel();
-      timeoutTimer = null;
-      if (_connectionEpoch != epoch) return;
+    _socket!.emitWithAck(
+      'viaje:reconectar',
+      {'id_viaje': idViaje},
+      ack: (data) {
+        timeoutTimer?.cancel();
+        timeoutTimer = null;
+        if (_connectionEpoch != epoch) return;
 
-      lastAck = (data is Map) ? Map<String, dynamic>.from(data) : {};
-      final ok = lastAck!['ok'] == true;
+        lastAck = (data is Map) ? Map<String, dynamic>.from(data) : {};
+        final ok = lastAck!['ok'] == true;
 
-      if (ok) {
-        _idViaje = lastAck!['id_viaje'] != null
-            ? (lastAck!['id_viaje'] as num).toInt()
-            : idViaje;
-        _dbg.success('Reconexión exitosa para viaje #$_idViaje (estado actual: ${_tripState.name})', tag: 'SOCKET');
+        if (ok) {
+          _idViaje = lastAck!['id_viaje'] != null
+              ? (lastAck!['id_viaje'] as num).toInt()
+              : idViaje;
+          _dbg.success(
+            'Reconexión exitosa para viaje #$_idViaje (estado actual: ${_tripState.name})',
+            tag: 'SOCKET',
+          );
 
-        // Conserva el estado pausado si el viaje estaba pausado; no arrancar GPS
-        if (_tripState == TripTrackingState.pausado) {
-          _dbg.info('Viaje continúa en pausa tras reconectar. GPS permanece detenido.', tag: 'SOCKET');
+          // Conserva el estado pausado si el viaje estaba pausado; no arrancar GPS
+          if (_tripState == TripTrackingState.pausado) {
+            _dbg.info(
+              'Viaje continúa en pausa tras reconectar. GPS permanece detenido.',
+              tag: 'SOCKET',
+            );
+          } else {
+            _setTripState(TripTrackingState.transmitiendo);
+            _iniciarGpsStream();
+          }
+
+          if (!completer.isCompleted) completer.complete(true);
         } else {
-          _setTripState(TripTrackingState.transmitiendo);
-          _iniciarGpsStream();
+          _ultimoError =
+              lastAck!['message']?.toString() ??
+              lastAck!['code']?.toString() ??
+              'Error al reconectar';
+          _dbg.warning(
+            'viaje:reconectar rechazado: $_ultimoError. Conservando datos locales.',
+            tag: 'SOCKET',
+          );
+          // No abrir otro viaje automáticamente al fallar reconexión
+          if (!completer.isCompleted) completer.complete(false);
         }
-
-        if (!completer.isCompleted) completer.complete(true);
-      } else {
-        _ultimoError = lastAck!['message']?.toString() ?? lastAck!['code']?.toString() ?? 'Error al reconectar';
-        _dbg.warning('viaje:reconectar rechazado: $_ultimoError. Conservando datos locales.', tag: 'SOCKET');
-        // No abrir otro viaje automáticamente al fallar reconexión
-        if (!completer.isCompleted) completer.complete(false);
-      }
-      notifyListeners();
-    });
+        notifyListeners();
+      },
+    );
 
     return completer.future;
   }
@@ -697,7 +770,10 @@ class SocketServiceV2 extends ChangeNotifier {
     double? precisionMetros,
     int? customTs,
   }) {
-    if (_socket == null || !_socket!.connected || !isOnline || _idViaje == null) {
+    if (_socket == null ||
+        !_socket!.connected ||
+        !isOnline ||
+        _idViaje == null) {
       return;
     }
 
@@ -705,13 +781,23 @@ class SocketServiceV2 extends ChangeNotifier {
       return;
     }
 
-    if (!lat.isFinite || !lng.isFinite || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    if (!lat.isFinite ||
+        !lng.isFinite ||
+        lat < -90 ||
+        lat > 90 ||
+        lng < -180 ||
+        lng > 180) {
       return;
     }
 
     final double? velKmh = GpsTelemetry.velocidadEnKmH(velocidadMs);
     final int? rumbo = GpsTelemetry.rumboNormalizado(rumboDegrees);
-    final double? precision = GpsTelemetry.precisionNormalizada(precisionMetros);
+    final double? precision = GpsTelemetry.precisionNormalizada(
+      precisionMetros,
+    );
+
+    _ultimaLat = lat;
+    _ultimaLng = lng;
 
     final payload = <String, dynamic>{
       'id_viaje': _idViaje,
@@ -723,26 +809,39 @@ class SocketServiceV2 extends ChangeNotifier {
       'ts': customTs ?? DateTime.now().millisecondsSinceEpoch,
     };
 
-    _socket!.emitWithAck('viaje:ubicacion', payload, ack: (data) {
-      if (data is Map) {
-        lastAck = Map<String, dynamic>.from(data);
-        if (data['ok'] == true) {
-          final aceptado = data['aceptado'] ?? true;
-          final motivo = data['motivo'];
-          if (aceptado == false) {
-            _dbg.info('GPS filtrado por servidor ($motivo)', tag: 'GPS');
-          }
-        } else if (data['ok'] == false) {
-          if (data['code'] == 'viaje_pausado') {
-            _dbg.warning('Servidor indica viaje_pausado: deteniendo transmisión GPS', tag: 'GPS');
-            _detenerGpsStream();
-            _setTripState(TripTrackingState.pausado);
-          } else {
-            _dbg.error('Ubicación rechazada: ${data['message'] ?? data['code']}', tag: 'GPS');
+    _socket!.emitWithAck(
+      'viaje:ubicacion',
+      payload,
+      ack: (data) {
+        if (data is Map) {
+          lastAck = Map<String, dynamic>.from(data);
+          if (data['ok'] == true) {
+            final aceptado = data['aceptado'] ?? true;
+            final motivo = data['motivo'];
+            if (aceptado == false) {
+              _dbg.info('GPS filtrado por servidor ($motivo)', tag: 'GPS');
+            }
+          } else if (data['ok'] == false) {
+            if (data['code'] == 'viaje_pausado') {
+              _dbg.warning(
+                'Servidor indica viaje_pausado: deteniendo transmisión GPS',
+                tag: 'GPS',
+              );
+              _detenerGpsStream();
+              _setTripState(TripTrackingState.pausado);
+            } else {
+              _dbg.error(
+                'Ubicación rechazada: ${data['message'] ?? data['code']}',
+                tag: 'GPS',
+              );
+            }
           }
         }
-      }
-    });
+      },
+    );
+
+    // Refresca la UI con la posición que acaba de salir hacia el servidor.
+    notifyListeners();
   }
 
   // ── GESTIÓN DE STREAM GPS ──────────────────────────────────────────────
@@ -754,33 +853,34 @@ class SocketServiceV2 extends ChangeNotifier {
 
     _dbg.info('Iniciando stream GPS (frecuencia ~2-3s)...', tag: 'GPS');
 
-    _gpsSubscription = Geolocator.getPositionStream(
-      locationSettings: const LocationSettings(
-        accuracy: LocationAccuracy.high,
-        distanceFilter: 2,
-      ),
-    ).listen(
-      (Position position) {
-        final now = DateTime.now();
-        // Control de límite del servidor: al menos 1-2 segundos entre puntos
-        if (_lastGpsSendTime != null &&
-            now.difference(_lastGpsSendTime!).inMilliseconds < 1500) {
-          return;
-        }
-        _lastGpsSendTime = now;
+    _gpsSubscription =
+        Geolocator.getPositionStream(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.high,
+            distanceFilter: 2,
+          ),
+        ).listen(
+          (Position position) {
+            final now = DateTime.now();
+            // Control de límite del servidor: al menos 1-2 segundos entre puntos
+            if (_lastGpsSendTime != null &&
+                now.difference(_lastGpsSendTime!).inMilliseconds < 1500) {
+              return;
+            }
+            _lastGpsSendTime = now;
 
-        sendUbicacion(
-          lat: position.latitude,
-          lng: position.longitude,
-          velocidadMs: position.speed,
-          rumboDegrees: position.heading,
-          precisionMetros: position.accuracy,
+            sendUbicacion(
+              lat: position.latitude,
+              lng: position.longitude,
+              velocidadMs: position.speed,
+              rumboDegrees: position.heading,
+              precisionMetros: position.accuracy,
+            );
+          },
+          onError: (e) {
+            _dbg.error('Error en stream GPS: $e', tag: 'GPS');
+          },
         );
-      },
-      onError: (e) {
-        _dbg.error('Error en stream GPS: $e', tag: 'GPS');
-      },
-    );
   }
 
   void _detenerGpsStream() {

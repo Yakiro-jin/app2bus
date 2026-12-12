@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
+import '../theme/app_theme.dart';
 
 /// Indicador de carga animado de la app: un anillo con gradiente que gira y el
 /// icono del bus latiendo en el centro.
@@ -106,18 +107,10 @@ class _AppLoaderState extends State<AppLoader>
                       height: widget.size * 0.62,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        gradient: const LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [Color(0xFF3B82F6), Color(0xFF06B6D4)],
+                        color: AppColors.primary,
+                        border: Border.all(
+                          color: AppColors.primary.withAlpha(120),
                         ),
-                        boxShadow: [
-                          BoxShadow(
-                            color: const Color(0xFF3B82F6).withAlpha(70),
-                            blurRadius: 22,
-                            spreadRadius: 2,
-                          ),
-                        ],
                       ),
                       child: Icon(
                         Icons.directions_bus_rounded,
@@ -141,7 +134,7 @@ class _AppLoaderState extends State<AppLoader>
               '$message$dots',
               textAlign: TextAlign.center,
               style: const TextStyle(
-                color: Colors.white,
+                color: AppColors.textPrimary,
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
                 letterSpacing: 0.3,
@@ -155,7 +148,7 @@ class _AppLoaderState extends State<AppLoader>
             widget.subMessage!,
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: Colors.white.withAlpha(140),
+              color: AppColors.textSecondary,
               fontSize: 12,
               height: 1.4,
             ),
@@ -193,12 +186,7 @@ class LoadingOverlay extends StatelessWidget {
         child,
         Positioned.fill(
           child: Container(
-            decoration: const BoxDecoration(
-              gradient: RadialGradient(
-                radius: 1.1,
-                colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-              ),
-            ),
+            color: AppColors.background,
             child: SafeArea(
               child: Center(
                 child: SingleChildScrollView(
@@ -237,26 +225,17 @@ class _OrbitRingPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 3
-        ..color = Colors.white.withAlpha(18),
+        ..color = AppColors.border,
     );
 
-    // Arco giratorio con gradiente azul -> cyan.
+    // Arco giratorio sólido, sin degradados.
     final arcPaint = Paint()
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 3.5
+      ..strokeWidth = 3
       ..strokeCap = StrokeCap.round
-      ..shader = SweepGradient(
-        colors: const [
-          Color(0x003B82F6),
-          Color(0xFF3B82F6),
-          Color(0xFF06B6D4),
-          Color(0x003B82F6),
-        ],
-        stops: const [0.0, 0.35, 0.75, 1.0],
-        transform: GradientRotation(angle),
-      ).createShader(rect);
+      ..color = AppColors.primary;
 
-    canvas.drawArc(rect, angle, math.pi * 1.35, false, arcPaint);
+    canvas.drawArc(rect, angle, math.pi * 1.2, false, arcPaint);
   }
 
   @override

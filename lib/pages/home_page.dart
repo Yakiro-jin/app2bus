@@ -2,15 +2,14 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_background_service/flutter_background_service.dart';
 import 'package:geolocator/geolocator.dart';
-import 'package:intl/intl.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../services/background_service.dart';
 import '../services/auth_service.dart';
 import '../services/socket_service_v2.dart';
-import '../services/debug_service.dart';
+import '../theme/app_theme.dart';
 import '../widgets/app_loader.dart';
+import 'incidencias_page.dart';
 import 'login_page.dart';
-import 'debug_page.dart';
 
 /// Pantalla principal para el conductor.
 /// Controla el ciclo de vida del viaje asignado:
@@ -25,13 +24,12 @@ class HomePage extends StatefulWidget {
   State<HomePage> createState() => _HomePageState();
 }
 
-class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin {
+class _HomePageState extends State<HomePage>
+    with SingleTickerProviderStateMixin {
   final _socket = SocketServiceV2.instance;
-  final _debug = DebugService.instance;
 
   bool _isServiceRunning = false;
-  String _lastUpdate = '--:--:--';
-  String _coordinates = '0.000000, 0.000000';
+  String _coordinates = '—';
   String _statusMessage = 'Cargando información...';
   String _actionMessage = 'Procesando solicitud';
 
@@ -54,12 +52,11 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       vsync: this,
       duration: const Duration(seconds: 2),
     );
-    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.15).animate(
+    _pulseAnimation = Tween<double>(begin: 1.0, end: 1.06).animate(
       CurvedAnimation(parent: _animationController, curve: Curves.easeInOut),
     );
 
     _socket.addListener(_onSocketUpdate);
-    _debug.addListener(_onDebugUpdate);
 
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _loadUserData();
@@ -77,9 +74,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     final username = await AuthService.getUsername();
     if (username == null || username.isEmpty) {
       if (mounted) {
-        Navigator.of(context).pushReplacement(
-          MaterialPageRoute(builder: (_) => const LoginPage()),
-        );
+        Navigator.of(
+          context,
+        ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
       }
       return;
     }
@@ -114,8 +111,6 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       _isCheckingAssignedTrip = false;
       _statusMessage = _buildStatusText();
     });
-
-    _debug.info('HomePage cargada: usuario=$_username viaje=#$_viajeId ruta=$_numeroRuta placa=$_placa', tag: 'APP');
   }
 
   void _onSocketUpdate() {
@@ -127,31 +122,24 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       _statusMessage = _buildStatusText();
 
       if (_socket.isTransmitting) {
-        if (!_animationController.isAnimating) _animationController.repeat(reverse: true);
+        if (!_animationController.isAnimating) {
+          _animationController.repeat(reverse: true);
+        }
       } else {
         if (_animationController.isAnimating) _animationController.stop();
       }
     });
   }
 
-  void _onDebugUpdate() {
-    if (mounted) setState(() {});
-  }
-
   Future<void> _checkServiceStatus() async {
     final service = FlutterBackgroundService();
     final isRunning = await service.isRunning();
+    if (!mounted) return;
     setState(() {
       _isServiceRunning = isRunning;
       if (_socket.isTransmitting && _isServiceRunning) {
         _animationController.repeat(reverse: true);
       }
-    });
-
-    final prefs = await SharedPreferences.getInstance();
-    setState(() {
-      _lastUpdate = prefs.getString('last_update') ?? '--:--:--';
-      _coordinates = prefs.getString('last_coords') ?? '0.000000, 0.000000';
     });
   }
 
@@ -163,14 +151,6 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         final coordString = (lat != null && lon != null)
             ? '${(lat as num).toStringAsFixed(6)}, ${(lon as num).toStringAsFixed(6)}'
             : _coordinates;
-
-        String timeString = _lastUpdate;
-        if (event['timestamp'] != null) {
-          try {
-            final ts = DateTime.parse(event['timestamp']);
-            timeString = DateFormat('HH:mm:ss').format(ts);
-          } catch (_) {}
-        }
 
         final tripStateName = event['trip_state']?.toString();
         if (tripStateName != null) {
@@ -193,17 +173,13 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
         }
 
         setState(() {
-          _lastUpdate = timeString;
+          // Solo se muestra la posición que realmente salió hacia el servidor.
           _coordinates = coordString;
           _statusMessage = event['last_response'] ?? _buildStatusText();
           if (event['id_viaje'] != null) {
             _viajeId = event['id_viaje'] as int?;
           }
         });
-
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('last_update', timeString);
-        await prefs.setString('last_coords', coordString);
       }
     });
   }
@@ -269,7 +245,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       }
     }
     if (permission == LocationPermission.deniedForever) {
-      _showSnackBar('Permiso de GPS bloqueado. Habilítalo en los ajustes del dispositivo.');
+      _showSnackBar(
+        'Permiso de GPS bloqueado. Habilítalo en los ajustes del dispositivo.',
+      );
       setState(() => _isPerformingAction = false);
       return;
     }
@@ -351,31 +329,33 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     final confirmar = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF1E293B),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Row(
           children: [
-            Icon(Icons.warning_amber_rounded, color: Color(0xFFEF4444)),
+            Icon(
+              Icons.warning_amber_rounded,
+              color: AppColors.danger,
+              size: 22,
+            ),
             SizedBox(width: 10),
-            Text('Cerrar viaje', style: TextStyle(color: Colors.white, fontSize: 18)),
+            Text('Cerrar viaje'),
           ],
         ),
         content: Text(
-          '¿Estás seguro de que deseas cerrar definitivamente el viaje #$_viajeId?\n\nEsta acción notificará al servidor y liberará el vehículo para futuros viajes.',
-          style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.4),
+          '¿Estás seguro de que deseas cerrar definitivamente el viaje #$_viajeId?\n\n'
+          'Esta acción notificará al servidor y liberará el vehículo para futuros viajes.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Cancelar', style: TextStyle(color: Colors.white60)),
+            child: const Text('Cancelar'),
           ),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFFEF4444),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+              backgroundColor: AppColors.danger,
+              foregroundColor: Colors.white,
             ),
-            child: const Text('Sí, cerrar viaje', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+            child: const Text('Sí, cerrar viaje'),
           ),
         ],
       ),
@@ -412,7 +392,9 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
           _viajeId = null;
         });
       } else {
-        _showSnackBar('No se pudo cerrar el viaje: ${_socket.ultimoError ?? "Reintenta nuevamente"}');
+        _showSnackBar(
+          'No se pudo cerrar el viaje: ${_socket.ultimoError ?? "Reintenta nuevamente"}',
+        );
       }
     } catch (e) {
       _showSnackBar('Error al cerrar viaje: $e');
@@ -430,35 +412,29 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     await AuthService.logout();
 
     if (mounted) {
-      Navigator.of(context).pushReplacement(
-        MaterialPageRoute(builder: (_) => const LoginPage()),
-      );
+      Navigator.of(
+        context,
+      ).pushReplacement(MaterialPageRoute(builder: (_) => const LoginPage()));
     }
   }
 
   void _showSnackBar(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).clearSnackBars();
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(message),
-        duration: const Duration(seconds: 3),
-        behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
-        backgroundColor: const Color(0xFF1E293B),
-      ),
-    );
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text(message)));
   }
 
   Color get _socketStateColor {
     switch (_socket.socketState) {
       case SocketConnectionState.conectado:
-        return const Color(0xFF10B981);
+        return AppColors.success;
       case SocketConnectionState.conectando:
-        return const Color(0xFFF59E0B);
+        return AppColors.warning;
       case SocketConnectionState.desconectado:
       case SocketConnectionState.error:
-        return const Color(0xFFEF4444);
+        return AppColors.danger;
     }
   }
 
@@ -478,22 +454,22 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   Color get _tripStateColor {
     switch (_socket.tripState) {
       case TripTrackingState.sinViaje:
-        return const Color(0xFF64748B);
+        return AppColors.textMuted;
       case TripTrackingState.listoParaIniciar:
-        return const Color(0xFF3B82F6);
+        return AppColors.primary;
       case TripTrackingState.iniciando:
       case TripTrackingState.reanudando:
       case TripTrackingState.pausando:
       case TripTrackingState.finalizando:
-        return const Color(0xFFF59E0B);
+        return AppColors.warning;
       case TripTrackingState.transmitiendo:
-        return const Color(0xFF10B981);
+        return AppColors.success;
       case TripTrackingState.pausado:
-        return const Color(0xFFF59E0B);
+        return AppColors.warning;
       case TripTrackingState.finalizado:
-        return const Color(0xFF64748B);
+        return AppColors.textMuted;
       case TripTrackingState.error:
-        return const Color(0xFFEF4444);
+        return AppColors.danger;
     }
   }
 
@@ -501,106 +477,94 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   void dispose() {
     _animationController.dispose();
     _socket.removeListener(_onSocketUpdate);
-    _debug.removeListener(_onDebugUpdate);
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: const Color(0xFF0F172A),
+      backgroundColor: AppColors.background,
       body: LoadingOverlay(
         visible: _isPerformingAction,
         message: _actionMessage,
         subMessage: 'Esperando confirmación del servidor.',
-        child: Container(
-          width: double.infinity,
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
-            ),
-          ),
-          child: SafeArea(
-            child: Column(
-              children: [
-                _buildTopBar(),
-                _buildAssignedTripHeader(),
-                const Spacer(),
-                _buildCenterControls(),
-                const SizedBox(height: 20),
-                _buildStatusPills(),
-                const SizedBox(height: 20),
-                _buildFooter(),
-                const SizedBox(height: 20),
-              ],
-            ),
+        child: SafeArea(
+          child: Column(
+            children: [
+              _buildTopBar(),
+              Expanded(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+                  child: Column(
+                    children: [
+                      _buildAssignedTripHeader(),
+                      const SizedBox(height: 28),
+                      _buildCenterControls(),
+                      const SizedBox(height: 28),
+                      _buildStatusSection(),
+                      const SizedBox(height: 20),
+                      _buildIncidenciasCard(),
+                      const SizedBox(height: 16),
+                      _buildFooter(),
+                    ],
+                  ),
+                ),
+              ),
+            ],
           ),
         ),
       ),
-      floatingActionButton: _isPerformingAction ? null : _buildDebugFab(),
     );
   }
 
   Widget _buildTopBar() {
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      padding: const EdgeInsets.fromLTRB(20, 12, 12, 4),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.all(8),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF3B82F6).withAlpha(30),
-                  shape: BoxShape.circle,
-                ),
-                child: const Icon(
-                  Icons.directions_bus_rounded,
-                  color: Color(0xFF3B82F6),
-                  size: 20,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    _username,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 14,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Text(
-                    _numeroRuta.isNotEmpty
-                        ? 'Conductor • $_placa'
-                        : 'Conductor',
-                    style: TextStyle(
-                      color: Colors.white.withAlpha(120),
-                      fontSize: 11,
-                    ),
-                  ),
-                ],
-              ),
-            ],
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: Image.asset('assets/images/app_icon.png', fit: BoxFit.cover),
           ),
-          Row(
-            children: [
-              IconButton(
-                onPressed: _loadUserData,
-                icon: const Icon(Icons.sync_rounded, color: Colors.white54, size: 22),
-                tooltip: 'Actualizar viaje asignado',
-              ),
-              IconButton(
-                onPressed: _logout,
-                icon: const Icon(Icons.logout_rounded, color: Colors.white54, size: 22),
-                tooltip: 'Cerrar sesión',
-              ),
-            ],
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  _username.isEmpty ? 'Conductor' : _username,
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  _placa.isNotEmpty ? 'Conductor · $_placa' : 'Conductor',
+                  style: const TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            onPressed: _loadUserData,
+            icon: const Icon(Icons.sync_rounded, size: 21),
+            tooltip: 'Actualizar viaje asignado',
+          ),
+          IconButton(
+            onPressed: _logout,
+            icon: const Icon(Icons.logout_rounded, size: 21),
+            tooltip: 'Cerrar sesión',
           ),
         ],
       ),
@@ -609,107 +573,131 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
   Widget _buildAssignedTripHeader() {
     if (_isCheckingAssignedTrip) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white.withAlpha(10),
-            borderRadius: BorderRadius.circular(12),
-          ),
-          child: const Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFF3B82F6))),
-              SizedBox(width: 10),
-              Text('Consultando viaje asignado...', style: TextStyle(color: Colors.white70, fontSize: 12)),
-            ],
-          ),
+      return _flatCard(
+        child: const Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              width: 16,
+              height: 16,
+              child: CircularProgressIndicator(strokeWidth: 2),
+            ),
+            SizedBox(width: 12),
+            Text(
+              'Consultando viaje asignado...',
+              style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+            ),
+          ],
         ),
       );
     }
 
     if (_viajeId == null || _viajeId! <= 0) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-          decoration: BoxDecoration(
-            color: const Color(0xFFEF4444).withAlpha(15),
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: const Color(0xFFEF4444).withAlpha(40)),
-          ),
-          child: Row(
-            children: [
-              const Icon(Icons.info_outline_rounded, color: Color(0xFFEF4444), size: 20),
-              const SizedBox(width: 10),
-              const Expanded(
-                child: Text(
-                  'Sin viaje asignado. Solicita a la administración que te asigne una ruta.',
-                  style: TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ),
-              TextButton(
-                onPressed: _loadUserData,
-                child: const Text('Comprobar', style: TextStyle(color: Color(0xFF3B82F6), fontSize: 12)),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+      return Container(
+        width: double.infinity,
+        padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: const Color(0xFF3B82F6).withAlpha(15),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFF3B82F6).withAlpha(40)),
+          color: AppColors.danger.withAlpha(12),
+          borderRadius: BorderRadius.circular(AppRadius.md),
+          border: Border.all(color: AppColors.danger.withAlpha(60)),
         ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Icon(Icons.route, color: Color(0xFF3B82F6), size: 14),
-            const SizedBox(width: 6),
-            Text(
-              'Ruta $_numeroRuta',
-              style: const TextStyle(
-                color: Color(0xFF3B82F6),
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Icon(Icons.directions_bus, color: Color(0xFF60A5FA), size: 14),
-            const SizedBox(width: 6),
-            Text(
-              'Placa $_placa',
-              style: const TextStyle(
-                color: Color(0xFF60A5FA),
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-              decoration: BoxDecoration(
-                color: const Color(0xFF10B981).withAlpha(30),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                '#$_viajeId',
-                style: const TextStyle(
-                  color: Color(0xFF10B981),
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
+            const Row(
+              children: [
+                Icon(
+                  Icons.info_outline_rounded,
+                  color: AppColors.danger,
+                  size: 18,
                 ),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Sin viaje asignado. Solicita a la administración que te asigne una ruta.',
+                    style: TextStyle(
+                      color: AppColors.textSecondary,
+                      fontSize: 13,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton(
+                onPressed: _loadUserData,
+                child: const Text('Comprobar de nuevo'),
               ),
             ),
           ],
         ),
+      );
+    }
+
+    return _flatCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                Icons.route_rounded,
+                color: AppColors.primary,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Ruta $_numeroRuta',
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 4,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.primary.withAlpha(18),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '#$_viajeId',
+                  style: const TextStyle(
+                    color: AppColors.primary,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              const Icon(
+                Icons.directions_bus_rounded,
+                color: AppColors.textSecondary,
+                size: 18,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Placa $_placa',
+                style: const TextStyle(
+                  color: AppColors.textSecondary,
+                  fontSize: 13,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -725,10 +713,13 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
     // Caso 0: Consultando el viaje asignado al abrir la pantalla
     if (_isCheckingAssignedTrip) {
-      return const AppLoader(
-        message: 'Consultando viaje asignado',
-        subMessage: 'Buscando si la administración te asignó una ruta.',
-        showWakeupHints: true,
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: AppLoader(
+          message: 'Consultando viaje asignado',
+          subMessage: 'Buscando si la administración te asignó una ruta.',
+          showWakeupHints: true,
+        ),
       );
     }
 
@@ -736,28 +727,27 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     if (hasNoTrip) {
       return Column(
         children: [
-          Container(
-            width: 140,
-            height: 140,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white.withAlpha(5),
-              border: Border.all(color: Colors.white24, width: 2),
-            ),
-            child: const Center(
-              child: Icon(Icons.bus_alert_rounded, size: 54, color: Colors.white38),
+          _buildStateIcon(Icons.bus_alert_rounded, AppColors.textMuted),
+          const SizedBox(height: 16),
+          const Text(
+            'Esperando asignación',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 6),
+          const Text(
+            'La administración aún no te asignó una ruta.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+          ),
+          const SizedBox(height: 18),
           ElevatedButton.icon(
             onPressed: _loadUserData,
-            icon: const Icon(Icons.refresh_rounded, color: Colors.white),
-            label: const Text('Buscar viaje asignado', style: TextStyle(color: Colors.white)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF3B82F6),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
+            icon: const Icon(Icons.refresh_rounded, size: 19),
+            label: const Text('Buscar viaje asignado'),
           ),
         ],
       );
@@ -767,30 +757,27 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     if (isFinished) {
       return Column(
         children: [
-          Container(
-            width: 140,
-            height: 140,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: const Color(0xFF10B981).withAlpha(15),
-              border: Border.all(color: const Color(0xFF10B981).withAlpha(60), width: 2),
-            ),
-            child: const Center(
-              child: Icon(Icons.check_circle_outline_rounded, size: 64, color: Color(0xFF10B981)),
+          _buildStateIcon(Icons.check_rounded, AppColors.success),
+          const SizedBox(height: 16),
+          const Text(
+            'Viaje finalizado',
+            style: TextStyle(
+              color: AppColors.textPrimary,
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
             ),
           ),
-          const SizedBox(height: 16),
-          const Text('Viaje finalizado exitosamente', style: TextStyle(color: Colors.white70, fontSize: 16, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 12),
+          const SizedBox(height: 6),
+          const Text(
+            'El vehículo quedó libre para un próximo viaje.',
+            textAlign: TextAlign.center,
+            style: TextStyle(color: AppColors.textSecondary, fontSize: 13),
+          ),
+          const SizedBox(height: 18),
           ElevatedButton.icon(
             onPressed: _loadUserData,
-            icon: const Icon(Icons.sync_rounded, color: Colors.white),
-            label: const Text('Comprobar nuevo viaje', style: TextStyle(color: Colors.white)),
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF3B82F6),
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-            ),
+            icon: const Icon(Icons.sync_rounded, size: 19),
+            label: const Text('Comprobar nuevo viaje'),
           ),
         ],
       );
@@ -800,16 +787,15 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     if (isTransmitting) {
       return Column(
         children: [
-          _buildCircularActionButton(
-            label: 'PAUSAR TRANSMISIÓN',
+          _buildActionButton(
+            label: 'PAUSAR\nTRANSMISIÓN',
             icon: Icons.pause_rounded,
-            gradientColors: [const Color(0xFFF59E0B), const Color(0xFFD97706)],
-            shadowColor: const Color(0xFFF59E0B),
+            color: AppColors.warning,
             onTap: isLoading ? null : _pausarTransmision,
             isLoading: isLoading,
-            isPulseActive: true,
+            pulse: true,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           _buildCloseTripButton(isLoading: isLoading),
         ],
       );
@@ -819,114 +805,119 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     if (isPaused) {
       return Column(
         children: [
-          _buildCircularActionButton(
-            label: 'REANUDAR TRANSMISIÓN',
+          _buildActionButton(
+            label: 'REANUDAR\nTRANSMISIÓN',
             icon: Icons.play_arrow_rounded,
-            gradientColors: [const Color(0xFF10B981), const Color(0xFF059669)],
-            shadowColor: const Color(0xFF10B981),
+            color: AppColors.success,
             onTap: isLoading ? null : _reanudarTransmision,
             isLoading: isLoading,
-            isPulseActive: false,
           ),
-          const SizedBox(height: 16),
+          const SizedBox(height: 18),
           _buildCloseTripButton(isLoading: isLoading),
         ],
       );
     }
 
     // Caso 5: Listo para Iniciar (Aún no transmitiendo)
-    return Column(
-      children: [
-        _buildCircularActionButton(
-          label: 'INICIAR TRANSMISIÓN',
-          icon: Icons.play_arrow_rounded,
-          gradientColors: [const Color(0xFF3B82F6), const Color(0xFF1D4ED8)],
-          shadowColor: const Color(0xFF3B82F6),
-          onTap: isLoading ? null : _iniciarTransmision,
-          isLoading: isLoading,
-          isPulseActive: false,
-        ),
-      ],
+    return _buildActionButton(
+      label: 'INICIAR\nTRANSMISIÓN',
+      icon: Icons.play_arrow_rounded,
+      color: AppColors.primary,
+      onTap: isLoading ? null : _iniciarTransmision,
+      isLoading: isLoading,
     );
   }
 
-  Widget _buildCircularActionButton({
+  Widget _buildStateIcon(IconData icon, Color color) {
+    return Container(
+      width: 112,
+      height: 112,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: color.withAlpha(14),
+        border: Border.all(color: color.withAlpha(55)),
+      ),
+      child: Icon(icon, size: 46, color: color),
+    );
+  }
+
+  /// Botón circular plano: sin degradados ni sombras, solo un anillo tenue.
+  Widget _buildActionButton({
     required String label,
     required IconData icon,
-    required List<Color> gradientColors,
-    required Color shadowColor,
+    required Color color,
     required VoidCallback? onTap,
     required bool isLoading,
-    required bool isPulseActive,
+    bool pulse = false,
   }) {
-    return GestureDetector(
-      onTap: onTap,
+    return SizedBox(
+      width: 190,
+      height: 190,
       child: Stack(
         alignment: Alignment.center,
         children: [
-          if (isPulseActive)
+          if (pulse)
             AnimatedBuilder(
               animation: _pulseAnimation,
-              builder: (context, child) {
+              builder: (context, _) {
                 return Container(
-                  width: 200 * _pulseAnimation.value,
-                  height: 200 * _pulseAnimation.value,
+                  width: 178 * _pulseAnimation.value,
+                  height: 178 * _pulseAnimation.value,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: shadowColor.withAlpha((35 / _pulseAnimation.value).round()),
+                    border: Border.all(color: color.withAlpha(35), width: 2),
                   ),
                 );
               },
             ),
           Container(
-            width: 210,
-            height: 210,
+            width: 174,
+            height: 174,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              border: Border.all(
-                color: isPulseActive ? shadowColor.withAlpha(100) : Colors.white10,
-                width: 2,
-              ),
+              color: color.withAlpha(12),
+              border: Border.all(color: color.withAlpha(60)),
             ),
           ),
-          Container(
-            width: 175,
-            height: 175,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(colors: gradientColors),
-              boxShadow: [
-                BoxShadow(
-                  color: shadowColor.withAlpha(80),
-                  blurRadius: 20,
-                  spreadRadius: 4,
-                ),
-              ],
-            ),
-            child: Center(
-              child: isLoading
-                  ? const SizedBox(
-                      width: 45,
-                      height: 45,
-                      child: CircularProgressIndicator(color: Colors.white, strokeWidth: 3),
-                    )
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(icon, size: 54, color: Colors.white),
-                        const SizedBox(height: 6),
-                        Text(
-                          label,
-                          textAlign: TextAlign.center,
-                          style: const TextStyle(
+          Material(
+            color: color,
+            shape: const CircleBorder(),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap,
+              child: SizedBox(
+                width: 146,
+                height: 146,
+                child: Center(
+                  child: isLoading
+                      ? const SizedBox(
+                          width: 38,
+                          height: 38,
+                          child: CircularProgressIndicator(
                             color: Colors.white,
-                            fontWeight: FontWeight.bold,
-                            fontSize: 14,
-                            letterSpacing: 0.5,
+                            strokeWidth: 2.6,
                           ),
+                        )
+                      : Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(icon, size: 44, color: Colors.white),
+                            const SizedBox(height: 6),
+                            Text(
+                              label,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 11,
+                                height: 1.25,
+                                letterSpacing: 0.4,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
-                    ),
+                ),
+              ),
             ),
           ),
         ],
@@ -937,170 +928,209 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   Widget _buildCloseTripButton({required bool isLoading}) {
     return OutlinedButton.icon(
       onPressed: isLoading ? null : _confirmarCierreViaje,
-      icon: const Icon(Icons.stop_circle_outlined, color: Color(0xFFEF4444), size: 18),
-      label: const Text(
-        'CERRAR VIAJE DEFINITIVO',
-        style: TextStyle(
-          color: Color(0xFFEF4444),
-          fontWeight: FontWeight.bold,
-          fontSize: 12,
-          letterSpacing: 0.5,
-        ),
-      ),
       style: OutlinedButton.styleFrom(
-        side: const BorderSide(color: Color(0xFFEF4444), width: 1.5),
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        foregroundColor: AppColors.danger,
+        side: const BorderSide(color: AppColors.danger, width: 1.2),
+      ),
+      icon: const Icon(Icons.stop_circle_outlined, size: 18),
+      label: const Text('CERRAR VIAJE DEFINITIVO'),
+    );
+  }
+
+  // ── ESTADO DEL SOCKET Y DEL VIAJE ────────────────────────────────────────
+
+  Widget _buildStatusSection() {
+    return Column(
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            _buildChip(_socketStateColor, 'Socket · $_socketStateLabel'),
+            if (_viajeId != null && _viajeId! > 0)
+              _buildChip(_tripStateColor, 'Viaje #$_viajeId'),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            color: _tripStateColor.withAlpha(10),
+            borderRadius: BorderRadius.circular(AppRadius.md),
+            border: Border.all(color: _tripStateColor.withAlpha(45)),
+          ),
+          child: Text(
+            _statusMessage,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              color: _tripStateColor,
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildChip(Color color, String text) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(20),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            text,
+            style: const TextStyle(
+              color: AppColors.textSecondary,
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  // ── ESTADO DEL SOCKET Y TRIP STATUS PILLS ────────────────────────────────
-
-  Widget _buildStatusPills() {
-    return Column(
-      children: [
-        // Indicador de conexión Socket
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+  Widget _buildIncidenciasCard() {
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(
+            builder: (_) => const IncidenciasPage(puedeEscribir: true),
+          ),
+        ),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: _socketStateColor.withAlpha(15),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: _socketStateColor.withAlpha(50)),
+            color: AppColors.surface,
+            borderRadius: BorderRadius.circular(AppRadius.lg),
+            border: Border.all(color: AppColors.border),
           ),
           child: Row(
-            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 8,
-                height: 8,
+                width: 40,
+                height: 40,
                 decoration: BoxDecoration(
-                  color: _socketStateColor,
-                  shape: BoxShape.circle,
-                  boxShadow: [BoxShadow(color: _socketStateColor.withAlpha(100), blurRadius: 6)],
+                  color: AppColors.primary.withAlpha(18),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: AppColors.primary.withAlpha(60)),
+                ),
+                child: const Icon(
+                  Icons.forum_rounded,
+                  color: AppColors.primary,
+                  size: 20,
                 ),
               ),
-              const SizedBox(width: 8),
-              Text(
-                'Socket: $_socketStateLabel',
-                style: TextStyle(
-                  color: _socketStateColor,
-                  fontSize: 11,
-                  fontFamily: 'monospace',
-                  fontWeight: FontWeight.bold,
+              const SizedBox(width: 14),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Incidencias',
+                      style: TextStyle(
+                        color: AppColors.textPrimary,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    SizedBox(height: 3),
+                    Text(
+                      'Canal de reportes entre conductores',
+                      style: TextStyle(
+                        color: AppColors.textSecondary,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+              const Icon(
+                Icons.chevron_right_rounded,
+                color: AppColors.textMuted,
+                size: 22,
               ),
             ],
           ),
         ),
-        const SizedBox(height: 8),
-        // Indicador del viaje
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          decoration: BoxDecoration(
-            color: _tripStateColor.withAlpha(15),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: _tripStateColor.withAlpha(60)),
-          ),
-          child: Text(
-            _statusMessage,
-            style: TextStyle(
-              color: _tripStateColor,
-              fontSize: 13,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildFooter() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 24.0),
-      child: Container(
-        padding: const EdgeInsets.all(18),
-        decoration: BoxDecoration(
-          color: Colors.white.withAlpha(8),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: Colors.white.withAlpha(15)),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            _buildInfoItem('Última actualización', _lastUpdate),
-            Container(width: 1, height: 35, color: Colors.white24),
-            _buildInfoItem('Coordenadas', _coordinates),
-          ],
-        ),
       ),
     );
   }
 
-  Widget _buildInfoItem(String title, String value) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: TextStyle(
-            color: Colors.white.withAlpha(150),
-            fontSize: 11,
-            fontWeight: FontWeight.w500,
+  Widget _buildFooter() {
+    return _flatCard(
+      child: Row(
+        children: [
+          Container(
+            width: 40,
+            height: 40,
+            decoration: BoxDecoration(
+              color: AppColors.surfaceVariant,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              Icons.my_location_rounded,
+              color: AppColors.primary,
+              size: 20,
+            ),
           ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          value,
-          style: const TextStyle(
-            color: Colors.white,
-            fontSize: 13,
-            fontFamily: 'monospace',
-            fontWeight: FontWeight.bold,
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'Última posición enviada',
+                  style: TextStyle(
+                    color: AppColors.textSecondary,
+                    fontSize: 11,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _coordinates,
+                  style: const TextStyle(
+                    color: AppColors.textPrimary,
+                    fontSize: 13,
+                    fontFamily: 'monospace',
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  Widget _buildDebugFab() {
-    final errorCount = _debug.entries
-        .where((e) => e.level == DebugLevel.error)
-        .length;
-    return Stack(
-      children: [
-        FloatingActionButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (_) => const DebugPage()),
-          ),
-          backgroundColor: const Color(0xFF1E293B),
-          elevation: 8,
-          child: const Icon(Icons.terminal, color: Color(0xFF60A5FA), size: 26),
-        ),
-        if (errorCount > 0)
-          Positioned(
-            top: 0,
-            right: 0,
-            child: Container(
-              width: 18,
-              height: 18,
-              decoration: const BoxDecoration(
-                color: Color(0xFFEF4444),
-                shape: BoxShape.circle,
-              ),
-              child: Center(
-                child: Text(
-                  '$errorCount',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10,
-                    fontWeight: FontWeight.bold,
-                  ),
-                ),
-              ),
-            ),
-          ),
-      ],
+  Widget _flatCard({required Widget child}) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.surface,
+        borderRadius: BorderRadius.circular(AppRadius.lg),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: child,
     );
   }
 }
