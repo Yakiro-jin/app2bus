@@ -324,18 +324,34 @@ void onStart(ServiceInstance service) async {
     return;
   }
 
-  // 4. Iniciar viaje cuando el socket confirme conexion:lista
-  // Esperar brevemente a que el handshake de conexion:lista se complete
-  int intentos = 0;
-  while (!socketService.isOnline && intentos < 20) {
-    await Future.delayed(const Duration(milliseconds: 300));
-    intentos++;
-  }
+  // 4. Esperar la autenticación real (`conexion:lista`) antes de encender el
+  // viaje. En Render el handshake puede tardar decenas de segundos por el
+  // cold start; antes se abandonaba a los 6 s y el viaje quedaba sin iniciar.
+  final autenticado = await socketService.waitForAuthentication(
+    timeout: const Duration(seconds: 75),
+  );
 
-  if (socketService.isOnline) {
-    dbg.info('Socket online. Activando viaje #$idViaje con viaje:start...', tag: 'BG');
-    await socketService.startViaje(lat: initLat, lng: initLng);
+  if (autenticado) {
+    dbg.info(
+      'Socket online. Activando viaje #$idViaje con viaje:start...',
+      tag: 'BG',
+    );
+    final iniciado = await socketService.startViaje(
+      lat: initLat,
+      lng: initLng,
+    );
+    if (!iniciado) {
+      dbg.error('No se pudo activar el viaje #$idViaje', tag: 'BG');
+    }
   } else {
-    dbg.warning('Socket aún no online tras espera inicial. Se activará al recibir conexion:lista.', tag: 'BG');
+    dbg.error(
+      'Socket sin autenticar tras 75 s. No se pudo activar el viaje #$idViaje.',
+      tag: 'BG',
+    );
+    updateUI(
+      statusText: 'No se pudo autenticar el socket',
+      socketState: SocketConnectionState.error,
+      tripState: TripTrackingState.error,
+    );
   }
 }

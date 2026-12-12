@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -36,7 +37,7 @@ class AuthService {
             headers: {'Content-Type': 'application/json'},
             body: json.encode(bodyData),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(ApiConfig.requestTimeout);
 
       if (resp.statusCode == 200 || resp.statusCode == 201) {
         final data = json.decode(resp.body);
@@ -72,6 +73,13 @@ class AuthService {
           'message': errorMsg,
         };
       }
+    } on TimeoutException {
+      debugPrint('AuthService: Timeout esperando al servidor (cold start)');
+      return {
+        'success': false,
+        'message':
+            'El servidor tardó demasiado en despertar. Intenta de nuevo en unos segundos.',
+      };
     } catch (e) {
       debugPrint('AuthService: Error en login: $e');
       return {
@@ -82,6 +90,22 @@ class AuthService {
       if (client == null) {
         httpClient.close();
       }
+    }
+  }
+
+  /// Despierta el backend de Render con una petición ligera.
+  ///
+  /// Render duerme los servicios gratuitos tras un periodo de inactividad.
+  /// Se lanza al abrir la app sin `await`, para que el servidor vaya
+  /// arrancando mientras el usuario escribe sus credenciales. La respuesta
+  /// (200 o 404) es indiferente: lo que despierta al servicio es el tráfico.
+  static Future<void> warmUp() async {
+    try {
+      final uri = Uri.parse(ApiConfig.baseUrl);
+      await http.get(uri).timeout(ApiConfig.requestTimeout);
+      debugPrint('AuthService: Backend despierto');
+    } catch (e) {
+      debugPrint('AuthService: Warm-up sin respuesta ($e)');
     }
   }
 
@@ -168,13 +192,24 @@ class AuthService {
     };
 
     final httpClient = client ?? http.Client();
+
+    // Presupuesto total para toda la búsqueda. Sin esto, la suma de los
+    // timeouts de los tres intentos podría dejar al usuario esperando varios
+    // minutos si Render está despertando o el servidor no responde.
+    final deadline = DateTime.now().add(ApiConfig.requestTimeout);
+    Duration timeLeft() {
+      final remaining = deadline.difference(DateTime.now());
+      return remaining.isNegative ? Duration.zero : remaining;
+    }
+
     try {
       // 1. Endpoint directo por username
+      if (timeLeft() <= Duration.zero) return null;
       final directUri = Uri.parse('$baseUrl/viajes/Obtener-viaje-activo/$username');
       try {
         final directResp = await httpClient
             .get(directUri, headers: headers)
-            .timeout(const Duration(seconds: 8));
+            .timeout(timeLeft());
 
         if (directResp.statusCode == 200) {
           final dynamic body = json.decode(directResp.body);
@@ -216,11 +251,12 @@ class AuthService {
       }
 
       // 2. Endpoint de viajes activos en tracking
+      if (timeLeft() <= Duration.zero) return null;
       final activeUri = Uri.parse('$baseUrl/viajes/Tracking/Viajes-activos');
       try {
         final activeResp = await httpClient
             .get(activeUri, headers: headers)
-            .timeout(const Duration(seconds: 8));
+            .timeout(timeLeft());
 
         if (activeResp.statusCode == 200) {
           final dynamic body = json.decode(activeResp.body);
@@ -286,10 +322,11 @@ class AuthService {
       }
 
       // 3. Fallback: /viajes/Obtener-Viaje iterando detalles
+      if (timeLeft() <= Duration.zero) return null;
       final listUri = Uri.parse('$baseUrl/viajes/Obtener-Viaje');
       final listResp = await httpClient
           .get(listUri, headers: headers)
-          .timeout(const Duration(seconds: 10));
+          .timeout(timeLeft());
 
       if (listResp.statusCode != 200) {
         return null;
@@ -307,11 +344,12 @@ class AuthService {
         if (idViaje == null) continue;
         if (v['fecha_final'] != null) continue;
 
+        if (timeLeft() <= Duration.zero) break;
         try {
           final detailUri = Uri.parse('$baseUrl/viajes/Obtener-viaje-Id/$idViaje');
           final detailResp = await httpClient
               .get(detailUri, headers: headers)
-              .timeout(const Duration(seconds: 6));
+              .timeout(timeLeft());
 
           if (detailResp.statusCode == 200) {
             final dynamic detailBody = json.decode(detailResp.body);

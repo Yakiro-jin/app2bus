@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import '../config/api_config.dart';
 import '../models/device_info.dart';
 
 /// Clase encargada de comunicar la app con el backend.
@@ -50,7 +51,7 @@ class ApiService {
     try {
       final resp = await http
           .patch(uri, headers: _buildHeaders(), body: json.encode(bodyData))
-          .timeout(const Duration(seconds: 15));
+          .timeout(ApiConfig.requestTimeout);
       debugPrint('ApiService: Response status: ${resp.statusCode}');
       debugPrint('ApiService: Response body: ${resp.body}');
       return {'response': resp, 'url': url};
@@ -72,7 +73,7 @@ class ApiService {
     try {
       final resp = await http
           .get(uri, headers: _buildHeaders())
-          .timeout(const Duration(seconds: 15));
+          .timeout(ApiConfig.requestTimeout);
       debugPrint('ApiService: getAllViajes status: ${resp.statusCode}');
 
       if (resp.statusCode == 200) {
@@ -109,7 +110,7 @@ class ApiService {
     try {
       final resp = await http
           .get(uri, headers: _buildHeaders())
-          .timeout(const Duration(seconds: 15));
+          .timeout(ApiConfig.requestTimeout);
       debugPrint('ApiService: getViajeById($id) status: ${resp.statusCode}');
 
       if (resp.statusCode == 200) {
@@ -137,7 +138,7 @@ class ApiService {
     try {
       final resp = await http
           .get(uri, headers: _buildHeaders())
-          .timeout(const Duration(seconds: 15));
+          .timeout(ApiConfig.requestTimeout);
       debugPrint(
         'ApiService: getUserByUsername($username) status: ${resp.statusCode}',
       );
@@ -214,7 +215,7 @@ class ApiService {
     try {
       final resp = await http
           .get(uriWithQuery)
-          .timeout(const Duration(seconds: 15));
+          .timeout(ApiConfig.requestTimeout);
       return resp.statusCode == 200 || resp.statusCode == 201;
     } catch (e) {
       debugPrint('ApiService: Error sending incidence: $e');

@@ -8,6 +8,7 @@ import '../services/background_service.dart';
 import '../services/auth_service.dart';
 import '../services/socket_service_v2.dart';
 import '../services/debug_service.dart';
+import '../widgets/app_loader.dart';
 import 'login_page.dart';
 import 'debug_page.dart';
 
@@ -32,6 +33,7 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   String _lastUpdate = '--:--:--';
   String _coordinates = '0.000000, 0.000000';
   String _statusMessage = 'Cargando información...';
+  String _actionMessage = 'Procesando solicitud';
 
   late AnimationController _animationController;
   late Animation<double> _pulseAnimation;
@@ -244,7 +246,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
       return;
     }
 
-    setState(() => _isPerformingAction = true);
+    setState(() {
+      _isPerformingAction = true;
+      _actionMessage = 'Iniciando transmisión';
+    });
 
     // Verificar permisos GPS
     bool serviceEnabled = await Geolocator.isLocationServiceEnabled();
@@ -288,7 +293,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
   Future<void> _pausarTransmision() async {
     if (_isPerformingAction) return;
-    setState(() => _isPerformingAction = true);
+    setState(() {
+      _isPerformingAction = true;
+      _actionMessage = 'Pausando transmisión';
+    });
 
     try {
       final service = FlutterBackgroundService();
@@ -312,7 +320,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
 
   Future<void> _reanudarTransmision() async {
     if (_isPerformingAction) return;
-    setState(() => _isPerformingAction = true);
+    setState(() {
+      _isPerformingAction = true;
+      _actionMessage = 'Reanudando transmisión';
+    });
 
     try {
       final service = FlutterBackgroundService();
@@ -376,7 +387,10 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   }
 
   Future<void> _ejecutarCierreViaje() async {
-    setState(() => _isPerformingAction = true);
+    setState(() {
+      _isPerformingAction = true;
+      _actionMessage = 'Cerrando viaje';
+    });
 
     try {
       final service = FlutterBackgroundService();
@@ -495,32 +509,37 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFF0F172A),
-      body: Container(
-        width: double.infinity,
-        decoration: const BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+      body: LoadingOverlay(
+        visible: _isPerformingAction,
+        message: _actionMessage,
+        subMessage: 'Esperando confirmación del servidor.',
+        child: Container(
+          width: double.infinity,
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF1E293B), Color(0xFF0F172A)],
+            ),
           ),
-        ),
-        child: SafeArea(
-          child: Column(
-            children: [
-              _buildTopBar(),
-              _buildAssignedTripHeader(),
-              const Spacer(),
-              _buildCenterControls(),
-              const SizedBox(height: 20),
-              _buildStatusPills(),
-              const SizedBox(height: 20),
-              _buildFooter(),
-              const SizedBox(height: 20),
-            ],
+          child: SafeArea(
+            child: Column(
+              children: [
+                _buildTopBar(),
+                _buildAssignedTripHeader(),
+                const Spacer(),
+                _buildCenterControls(),
+                const SizedBox(height: 20),
+                _buildStatusPills(),
+                const SizedBox(height: 20),
+                _buildFooter(),
+                const SizedBox(height: 20),
+              ],
+            ),
           ),
         ),
       ),
-      floatingActionButton: _buildDebugFab(),
+      floatingActionButton: _isPerformingAction ? null : _buildDebugFab(),
     );
   }
 
@@ -703,6 +722,15 @@ class _HomePageState extends State<HomePage> with SingleTickerProviderStateMixin
     final isFinished = _socket.isFinished;
     final hasNoTrip = _viajeId == null || _viajeId! <= 0;
     final isLoading = _isPerformingAction || _socket.isLoading;
+
+    // Caso 0: Consultando el viaje asignado al abrir la pantalla
+    if (_isCheckingAssignedTrip) {
+      return const AppLoader(
+        message: 'Consultando viaje asignado',
+        subMessage: 'Buscando si la administración te asignó una ruta.',
+        showWakeupHints: true,
+      );
+    }
 
     // Caso 1: Sin viaje asignado
     if (hasNoTrip) {

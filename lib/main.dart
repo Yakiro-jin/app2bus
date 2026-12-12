@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'pages/login_page.dart';
@@ -12,6 +13,10 @@ void main() async {
 
   final dbg = DebugService.instance;
   dbg.info('App iniciando...', tag: 'MAIN');
+
+  // Despierta Render en segundo plano mientras el usuario ve el login.
+  // No se espera: si el usuario ya tiene sesión, no debe bloquear el arranque.
+  unawaited(AuthService.warmUp());
 
   final isLoggedIn = await AuthService.isLoggedIn();
 

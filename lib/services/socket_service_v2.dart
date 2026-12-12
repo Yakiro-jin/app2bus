@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:socket_io_client/socket_io_client.dart' as io;
+import '../config/api_config.dart';
 import 'auth_service.dart';
 import 'debug_service.dart';
 
@@ -95,6 +96,7 @@ class SocketServiceV2 extends ChangeNotifier {
   Timer? _heartbeatTimer;
   StreamSubscription<Position>? _gpsSubscription;
   DateTime? _lastGpsSendTime;
+  Completer<void>? _authCompleter;
 
   bool get isOnline => _socketState == SocketConnectionState.conectado;
   bool get isConnected => _socket?.connected ?? false;
@@ -160,10 +162,13 @@ class SocketServiceV2 extends ChangeNotifier {
         'transports': ['websocket', 'polling'],
         'autoConnect': false,
         'auth': {'token': token},
+        // Render puede estar dormido: damos margen al handshake y más
+        // intentos de reconexión para cubrir el cold start.
+        'timeout': ApiConfig.socketConnectTimeoutMs,
         'reconnection': true,
-        'reconnectionAttempts': 10,
+        'reconnectionAttempts': 20,
         'reconnectionDelay': 2000,
-        'reconnectionDelayMax': 5000,
+        'reconnectionDelayMax': 8000,
       });
 
       _registrarListeners(currentEpoch);
@@ -172,6 +177,28 @@ class SocketServiceV2 extends ChangeNotifier {
       _dbg.error('Error instanciando socket: $e', tag: 'SOCKET');
       _setSocketState(SocketConnectionState.error);
       _ultimoError = e.toString();
+    }
+  }
+
+  /// Espera hasta que el servidor confirme la autenticación con
+  /// `conexion:lista`. En Render el handshake puede tardar decenas de
+  /// segundos por el cold start, así que no alcanza con esperar unos pocos
+  /// segundos después de `connect()`.
+  Future<bool> waitForAuthentication({
+    Duration timeout = const Duration(seconds: 75),
+  }) async {
+    if (isOnline) return true;
+
+    final completer = _authCompleter ??= Completer<void>();
+    try {
+      await completer.future.timeout(timeout);
+      return isOnline;
+    } on TimeoutException {
+      return false;
+    } finally {
+      if (identical(_authCompleter, completer)) {
+        _authCompleter = null;
+      }
     }
   }
 
@@ -211,6 +238,11 @@ class SocketServiceV2 extends ChangeNotifier {
 
       _setSocketState(SocketConnectionState.conectado);
       _iniciarHeartbeat();
+
+      // Despierta a quien esté esperando la autenticación (background service).
+      if (_authCompleter != null && !_authCompleter!.isCompleted) {
+        _authCompleter!.complete();
+      }
 
       // Recuperación de conexión durante un viaje en curso
       if (_idViaje != null &&
@@ -332,7 +364,82 @@ class SocketServiceV2 extends ChangeNotifier {
     }
 
     _setTripState(TripTrackingState.iniciando);
-    _dbg.socket('Emitiendo viaje:start para viaje #$_idViaje');
+
+    // `error_interno` y los timeouts suelen ser fallos transitorios (Render
+    // despertando, DB lenta, ACK perdido). El servidor es idempotente al
+    // iniciar el mismo viaje, así que reintentar es seguro.
+    const maxIntentos = 3;
+    for (var intento = 1; intento <= maxIntentos; intento++) {
+      _dbg.socket(
+        'Emitiendo viaje:start para viaje #$_idViaje '
+        '(intento $intento/$maxIntentos)',
+      );
+
+      final ack = await _enviarViajeStart(lat: lat, lng: lng);
+      lastAck = ack;
+      final ok = ack['ok'] == true;
+
+      if (ok) {
+        _idViaje = ack['id_viaje'] != null
+            ? (ack['id_viaje'] as num).toInt()
+            : _idViaje;
+        _setTripState(TripTrackingState.transmitiendo);
+        _dbg.success(
+          'Viaje #$_idViaje iniciado OK (ACK recibido). Arrancando GPS...',
+          tag: 'SOCKET',
+        );
+        _iniciarGpsStream();
+        notifyListeners();
+        return true;
+      }
+
+      final code = ack['code']?.toString() ?? 'rechazado';
+      final msg = ack['message'] ?? ack['error'] ?? 'Rechazado por servidor';
+      _ultimoError = '[$code] $msg';
+      _dbg.error(
+        'viaje:start rechazado (intento $intento/$maxIntentos): $_ultimoError',
+        tag: 'SOCKET',
+      );
+
+      // Un conflicto, una validación o un permiso no se arreglan repitiendo
+      // el mismo payload. Solo se reintentan fallos transitorios.
+      final reintentable = code == 'error_interno' || code == 'timeout';
+      if (!reintentable || intento == maxIntentos) break;
+
+      if (!isOnline) {
+        _dbg.warning(
+          'Socket desconectado durante el reintento de viaje:start',
+          tag: 'SOCKET',
+        );
+        break;
+      }
+
+      final espera = Duration(seconds: intento * 2);
+      _dbg.warning(
+        'Reintentando viaje:start en ${espera.inSeconds}s...',
+        tag: 'SOCKET',
+      );
+      await Future.delayed(espera);
+    }
+
+    _setTripState(TripTrackingState.error);
+    notifyListeners();
+    return false;
+  }
+
+  /// Emite `viaje:start` una sola vez y espera el ACK (máximo 10 s).
+  Future<Map<String, dynamic>> _enviarViajeStart({
+    required double lat,
+    required double lng,
+  }) {
+    final socket = _socket;
+    if (socket == null || !isOnline) {
+      return Future.value(<String, dynamic>{
+        'ok': false,
+        'code': 'sin_conexion',
+        'message': 'El socket no está conectado',
+      });
+    }
 
     final payload = {
       'id_viaje': _idViaje,
@@ -342,40 +449,23 @@ class SocketServiceV2 extends ChangeNotifier {
       'lng': lng,
     };
 
-    final completer = Completer<bool>();
-    Timer? timeoutTimer = Timer(const Duration(seconds: 10), () {
-      if (!completer.isCompleted) {
-        _dbg.error('Timeout esperando ACK de viaje:start', tag: 'SOCKET');
-        _ultimoError = 'Timeout al activar viaje en socket';
-        _setTripState(TripTrackingState.error);
-        completer.complete(false);
-      }
+    final completer = Completer<Map<String, dynamic>>();
+    final timeoutTimer = Timer(const Duration(seconds: 10), () {
+      if (completer.isCompleted) return;
+      _dbg.error('Timeout esperando ACK de viaje:start', tag: 'SOCKET');
+      completer.complete(<String, dynamic>{
+        'ok': false,
+        'code': 'timeout',
+        'message': 'Timeout al activar viaje en socket',
+      });
     });
 
-    _socket!.emitWithAck('viaje:start', payload, ack: (data) {
-      timeoutTimer?.cancel();
-      timeoutTimer = null;
-
-      lastAck = (data is Map) ? Map<String, dynamic>.from(data) : {};
-      final ok = lastAck!['ok'] == true;
-
-      if (ok) {
-        _idViaje = lastAck!['id_viaje'] != null
-            ? (lastAck!['id_viaje'] as num).toInt()
-            : _idViaje;
-        _setTripState(TripTrackingState.transmitiendo);
-        _dbg.success('Viaje #$_idViaje iniciado OK (ACK recibido). Arrancando GPS...', tag: 'SOCKET');
-        _iniciarGpsStream();
-        if (!completer.isCompleted) completer.complete(true);
-      } else {
-        final code = lastAck!['code'] ?? 'rechazado';
-        final msg = lastAck!['message'] ?? lastAck!['error'] ?? 'Rechazado por servidor';
-        _ultimoError = '[$code] $msg';
-        _dbg.error('viaje:start rechazado: $_ultimoError', tag: 'SOCKET');
-        _setTripState(TripTrackingState.error);
-        if (!completer.isCompleted) completer.complete(false);
-      }
-      notifyListeners();
+    socket.emitWithAck('viaje:start', payload, ack: (data) {
+      timeoutTimer.cancel();
+      if (completer.isCompleted) return;
+      completer.complete(
+        data is Map ? Map<String, dynamic>.from(data) : <String, dynamic>{},
+      );
     });
 
     return completer.future;
